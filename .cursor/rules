@@ -1,0 +1,5 @@
+---
+description: Wavesgate 專案規則（指向 AGENTS.md）
+alwaysApply: true
+---
+請先閱讀並遵守專案根目錄的 AGENTS.md（單一規則來源）。成品只放 candidate/<任務編號>/，不得修改 tests/。

@@ -1,0 +1,32 @@
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: 受保護檔案
+        run: python tests/test_protected.py
+  score:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: 驗收評分（只看該分支已有成品的任務；不擋合併，結果寫入摘要）
+        run: |
+          echo "## 驗收摘要（分支 ${GITHUB_REF_NAME}）" >> $GITHUB_STEP_SUMMARY
+          for n in 1 2 3 4 5 6; do
+            if [ -d "candidate/W$n" ]; then
+              if out=$(python tests/test_w$n.py 2>&1); then echo "- W$n ✅ $(echo "$out" | tail -1)" >> $GITHUB_STEP_SUMMARY
+              else echo "- W$n ❌" >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; echo "$out" | tail -20 >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY; fi
+            fi
+          done

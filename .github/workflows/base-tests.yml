@@ -1,0 +1,30 @@
+name: Base tests (v1.10.4 基底測試)
+# 只跑從主專案 v1.10.4 帶來的測試（tests/test_v*.py）。不發布、不用 Secret。
+# Wavesgate 自己的 W 卡測試與保護檢查在 tests.yml。
+on:
+  push:
+    paths:
+      - "scripts/**"
+      - "tests/test_v*.py"
+      - ".github/workflows/base-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install feedparser requests tzdata edge-tts
+      - name: 跑基底測試
+        run: |
+          cd scripts
+          for f in ../tests/test_v*.py; do
+            echo "=== $f ==="
+            python "$f" || exit 1
+          done

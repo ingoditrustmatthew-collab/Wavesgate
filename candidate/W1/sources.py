@@ -38,14 +38,45 @@ SOURCES = [
 _TRACKING_PREFIXES = ("utm_",)
 _TRACKING_KEYS = {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source"}
 
+# 常見的「標題 - 來源名稱」分隔符，也包含 RSS 常用的直線。
+_TITLE_SEPARATOR = re.compile(r"\s+[-\u2013\u2014|]\s+")
+
+# 尾巴若含這些常見詞，多半是標題本體（例如 "A New Era"），不是來源名。
+_STOPWORDS = {
+    "a", "an", "the", "and", "or", "of", "in", "on", "at", "to", "for", "with",
+    "from", "by", "as", "is", "are", "was", "were", "will", "can", "new", "how",
+    "why", "what", "this", "that", "its", "our", "your", "via", "after",
+    "before", "over", "into", "than", "vs",
+}
+
+
+def _looks_like_source_name(tail: str) -> bool:
+    """判斷最後一段像不像來源名：1–4 個詞、每詞開頭大寫、無數字、無常見詞。
+
+    「Nokia - Q3 results」「Nokia - new CEO」都不符合，所以不會被誤砍。
+    """
+    words = tail.split()
+    if not 1 <= len(words) <= 4:
+        return False
+    if any(character.isdigit() for character in tail):
+        return False
+    if not all(word[:1].isupper() for word in words):
+        return False
+    return not any(word.lower().strip(".") in _STOPWORDS for word in words)
+
 
 def normalize_title(title: str) -> str:
-    """把標題轉成可比較的形式：去來源尾巴、大小寫、標點，並壓縮空白。"""
+    """把標題轉成可比較的形式：去掉結尾來源名、大小寫、標點，並壓縮空白。
+
+    只去掉「最後一個分隔符」後面、看起來像來源名的那一段；不會把第一個
+    分隔符之後的內容整段丟掉（否則「Nokia - Q3 results」會變成「nokia」）。
+    """
     if not title:
         return ""
     text = title.strip()
-    # 常見格式：「標題 - 來源名稱」；只取第一個分隔點前的標題本體。
-    text = re.split(r"\s+[-\u2013\u2014]\s+", text, maxsplit=1)[0]
+    parts = _TITLE_SEPARATOR.split(text)
+    if len(parts) >= 2 and _looks_like_source_name(parts[-1]):
+        text = " ".join(parts[:-1])
     text = text.lower()
     text = re.sub(r"[^\w\s]", " ", text, flags=re.UNICODE)
     return re.sub(r"\s+", " ", text).strip()

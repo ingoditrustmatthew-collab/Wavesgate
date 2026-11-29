@@ -1,0 +1,40 @@
+name: Check feeds (manual)
+# 手動觸發。逐一抓 candidate/W1/sources.py 裡的網址，印出狀態碼與條目數。不用任何金鑰。
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - name: 檢查每個來源
+        run: |
+          python - <<'PY'
+          import importlib.util, urllib.request, re, os
+          spec = importlib.util.spec_from_file_location("sources", "candidate/W1/sources.py")
+          m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+          lines = ["| 來源 | 分類 | 狀態 | 條目數 | 備註 |", "|---|---|---|---|---|"]
+          for s in m.SOURCES:
+              status, count, note = "?", 0, ""
+              try:
+                  req = urllib.request.Request(s["url"], headers={"User-Agent": "Mozilla/5.0 (Wavesgate feed check)"})
+                  with urllib.request.urlopen(req, timeout=20) as r:
+                      status = str(r.status)
+                      body = r.read(2_000_000).decode("utf-8", "replace")
+                      count = len(re.findall(r"<item[\s>]|<entry[\s>]", body))
+                      if r.geturl() != s["url"]:
+                          note = "轉址到 " + r.geturl()
+                      if count == 0:
+                          note = (note + " 沒有 item/entry（可能不是 RSS）").strip()
+              except Exception as e:
+                  status, note = "失敗", str(e)[:80]
+              lines.append(f"| {s['name']} | {s['category']} | {status} | {count} | {note} |")
+          out = "\n".join(lines)
+          print(out)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write("## 來源檢查\n" + out + "\n")
+          PY

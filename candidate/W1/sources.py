@@ -1,6 +1,8 @@
 """W1：來源清單、標題正規化、去重、容錯抓取。
 
-未驗證：以下公開 RSS 網址為憑記憶整理的清單，實際可用性待 W1 真實抓取時確認。
+17 個來源的網址於 2026-11-28 逐一實測（HTTP 200 且有 item/entry）。
+原本 404 或擋機器人的 7 個，改用 Google News 的搜尋 RSS；它的標題尾巴會帶
+「 - 媒體名」，正好交給 normalize_title 處理。
 本模組只用 Python 標準函式庫；測試以注入的 fetch 執行，不需要網路。
 """
 
@@ -9,30 +11,32 @@ from __future__ import annotations
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+_GOOGLE_NEWS = "https://news.google.com/rss/search?q={query}&hl=en-US&gl=US&ceid=US:en"
+
 SOURCES = [
     # telecom
-    {"name": "RCR Wireless", "url": "https://www.rcrwireless.com/feed", "category": "telecom"},
+    {"name": "RCR Wireless", "url": "https://rcrwireless.com/feed", "category": "telecom"},
     {"name": "Light Reading", "url": "https://www.lightreading.com/rss.xml", "category": "telecom"},
     {"name": "Mobile World Live", "url": "https://www.mobileworldlive.com/feed", "category": "telecom"},
-    {"name": "Fierce Wireless", "url": "https://www.fiercewireless.com/rss/xml", "category": "telecom"},
-    {"name": "SDxCentral", "url": "https://www.sdxcentral.com/feed/", "category": "telecom"},
-    {"name": "Telecoms.com", "url": "https://www.telecoms.com/feed", "category": "telecom"},
+    {"name": "Fierce Network", "url": "https://www.fierce-network.com/rss/xml", "category": "telecom"},
+    {"name": "SDxCentral", "url": _GOOGLE_NEWS.format(query="site:sdxcentral.com+when:7d"), "category": "telecom"},
+    {"name": "Telecoms.com", "url": _GOOGLE_NEWS.format(query="site:telecoms.com+when:7d"), "category": "telecom"},
     # optical
-    {"name": "Lightwave", "url": "https://www.lightwaveonline.com/rss", "category": "optical"},
+    {"name": "Lightwave", "url": _GOOGLE_NEWS.format(query="site:lightwaveonline.com+when:7d"), "category": "optical"},
     {"name": "Fibre Systems", "url": "https://www.fibre-systems.com/rss.xml", "category": "optical"},
     # satellite
     {"name": "Via Satellite", "url": "https://www.satellitetoday.com/feed/", "category": "satellite"},
     {"name": "SpaceNews", "url": "https://spacenews.com/feed/", "category": "satellite"},
     # policy
-    {"name": "FCC", "url": "https://www.fcc.gov/news-events/rss", "category": "policy"},
+    {"name": "FCC", "url": _GOOGLE_NEWS.format(query="FCC+(spectrum+OR+wireless+OR+satellite)+when:7d"), "category": "policy"},
     {"name": "NTIA", "url": "https://www.ntia.gov/rss.xml", "category": "policy"},
-    {"name": "Ofcom", "url": "https://www.ofcom.org.uk/rss", "category": "policy"},
+    {"name": "Ofcom", "url": _GOOGLE_NEWS.format(query="Ofcom+(spectrum+OR+mobile+OR+telecoms)+when:7d"), "category": "policy"},
     # finance
     {"name": "CNBC Technology", "url": "https://www.cnbc.com/id/19854910/device/rss/rss.html", "category": "finance"},
-    {"name": "MarketWatch Top Stories", "url": "https://feeds.marketwatch.com/marketwatch/topstories/", "category": "finance"},
+    {"name": "MarketWatch Top Stories", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories", "category": "finance"},
     # vendor
-    {"name": "Keysight", "url": "https://www.keysight.com/us/en/rss.xml", "category": "vendor"},
-    {"name": "Viavi Solutions", "url": "https://www.viavisolutions.com/en-us/rss.xml", "category": "vendor"},
+    {"name": "Keysight", "url": _GOOGLE_NEWS.format(query="Keysight+when:7d"), "category": "vendor"},
+    {"name": "Viavi Solutions", "url": _GOOGLE_NEWS.format(query="Viavi+Solutions+when:7d"), "category": "vendor"},
 ]
 
 _TRACKING_PREFIXES = ("utm_",)

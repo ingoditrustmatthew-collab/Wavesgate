@@ -1,7 +1,10 @@
 """W3：上市公司名稱到股票代號的對照，以及從文字找出公司的函式。
 
-注意：代號由公開市場資料整理，最終審核由人類負責；標記 (ADR) 者為在美掛牌
-的存託憑證，代號可能與母國交易所不同。已下市或被併購的公司不放入表中。
+代號於 2026-11-27 以公開報價來源（Yahoo Finance、Nasdaq、stockanalysis.com）
+逐一對照過：已下市、已被併購、或代號被改用的公司不放入表中。最終審核仍由人類負責。
+
+標記 (ADR) 者為在美掛牌的存託憑證，代號可能與母國交易所不同；(OTC) 者只在
+美國場外市場交易，流動性較低。
 """
 
 from __future__ import annotations
@@ -14,8 +17,10 @@ TICKER_MAP = {
     "AT&T": "T",
     "T-Mobile": "TMUS",
     "Vodafone": "VOD",  # (ADR)
-    "Telefónica": "TEF",  # (ADR)
+    "Telefónica": "TELFY",  # (ADR, OTC)；原 NYSE 代號 TEF 已不再交易
+    "Telefonica": "TELFY",  # 無重音寫法，新聞常見
     "América Móvil": "AMX",  # (ADR)
+    "America Movil": "AMX",  # 無重音寫法，新聞常見
     "Rogers Communications": "RCI",
     "Telus": "TU",
     "Lumen Technologies": "LUMN",
@@ -29,7 +34,7 @@ TICKER_MAP = {
     "Keysight": "KEYS",
     "Viavi": "VIAV",
     "Qualcomm": "QCOM",
-    "CommScope": "COMM",
+    "Vistance Networks": "VISN",  # 前 CommScope，2026-01 改名
     "Cisco": "CSCO",
     "Arista Networks": "ANET",
     "Motorola Solutions": "MSI",
@@ -43,32 +48,31 @@ TICKER_MAP = {
     "Corning": "GLW",
     "Ciena": "CIEN",
     "Lumentum": "LITE",
-    "Coherent": "COHR",
+    "Coherent Corp": "COHR",  # 不用裸的 Coherent，避免命中 coherent optics
     "Fabrinet": "FN",
     "Marvell": "MRVL",
     "Broadcom": "AVGO",
     "Analog Devices": "ADI",
-    "Skyworks": "SWKS",
-    "Qorvo": "QRVO",
+    "Skyworks": "SWKS",  # 2026-10 與 Qorvo 合併後沿用此代號
     "Amphenol": "APH",
     # 衛星
     "AST SpaceMobile": "ASTS",
-    "EchoStar": "SATS",
+    "EchoStar": "ECHO",  # 2026 年由 SATS 改為 ECHO
     "Viasat": "VSAT",
     "Iridium": "IRDM",
-    "Globalstar": "GSAT",
+    "Globalstar": "GSAT",  # 收購進行中，待查是否完成
     # 鐵塔、機房與工程
     "American Tower": "AMT",
     "Crown Castle": "CCI",
     "SBA Communications": "SBAC",
     "Equinix": "EQIX",
     "Digital Realty": "DLR",
-    "DigitalBridge": "DBRG",
     "Iron Mountain": "IRM",
     "Cogent Communications": "CCOI",
     "MasTec": "MTZ",
     "Dycom": "DY",
     "Shenandoah Telecommunications": "SHEN",
+    "Uniti Group": "UNIT",
 }
 
 

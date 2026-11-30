@@ -115,6 +115,15 @@ def main():
         ts = [it for it in items if it.get("bucket") == k]
         if ts:
             out.append(f"- **{k} {topics.NAMES[k]}**（{len(ts)}）：" + " ｜ ".join(f"{it['title'][:60]}（{it['source'].replace('Google News｜','GN:')}）" for it in ts[:6]))
+    out += ["", "## Telecom classes", ""]
+    for k, name in topics.T_NAMES.items():
+        ts = [it for it in items if it.get("tclass") == k]
+        line = f"- **{k} {name}**（{len(ts)}）"
+        if ts:
+            line += "：" + " ｜ ".join(
+                f"{it['title'][:60]}（{it['source'].replace('Google News｜','GN:')}｜{','.join(it.get('tickers') or []) or '-'}）"
+                for it in ts[:6])
+        out.append(line)
     out += ["", "## 各來源抓到幾則", "", "| 來源 | 則數 |", "|---|---|"]
     out += [f"| {lab} | {counts.get(lab, 0)} |" for lab, _ in fetcher.SOURCES]
     try:

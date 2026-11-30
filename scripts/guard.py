@@ -30,13 +30,69 @@ AUDIT_PROMPT = """你是嚴格的事實審稿員。下面有「新聞筆記」�
 
 
 # ── 切句 ──────────────────────────────────────────────────────────────
+_ZH_END = "。！？"
+_EN_END = ".!?"
+_EN_QUOTES = "\"'“”‘’「」『』"
+_ABBR_WORDS = {"inc", "corp", "ltd", "co", "mr", "mrs", "ms", "dr", "st",
+               "vs", "no", "jr", "sr", "etc"}
+
+
+def _abbrev_dot(text: str, i: int) -> bool:
+    """點號是否屬於縮寫（Inc.／U.S.／e.g. 等），不是句子結束。"""
+    prefix = text[:i]
+    if re.search(r"(?:[A-Za-z]\.)+[A-Za-z]$", prefix):
+        return True
+    m = re.search(r"([A-Za-z]{2,})$", prefix)
+    return bool(m and m.group(1).lower() in _ABBR_WORDS)
+
+
+def _english_end(text: str, i: int) -> bool:
+    """英文 .!? 是否為句子結束：後接空白或段落結尾；點號還要下一非空白字大寫/數字/引號，且不是縮寫。"""
+    if i + 1 < len(text) and not text[i + 1].isspace():
+        return False
+    j = i + 1
+    while j < len(text) and text[j].isspace():
+        j += 1
+    if j >= len(text):
+        return text[i] != "." or not _abbrev_dot(text, i)
+    if text[i] == ".":
+        nxt = text[j]
+        if not (nxt.isupper() or nxt.isdigit() or nxt in _EN_QUOTES):
+            return False
+        return not _abbrev_dot(text, i)
+    return True
+
+
 def split_body(body: str) -> list[list[str]]:
     paras = [p.strip() for p in re.split(r"\n\s*\n", body.replace("\r\n", "\n")) if p.strip()]
-    return [[s.strip() for s in re.findall(r"[^。！？\n]+[。！？]?", p) if s.strip()] for p in paras]
+    result = []
+    for p in paras:
+        sents, start, i, n = [], 0, 0, len(p)
+        while i < n:
+            ch = p[i]
+            if ch in _ZH_END or (ch in _EN_END and _english_end(p, i)):
+                sents.append(p[start:i + 1].strip())
+                start = i + 1
+            i += 1
+        tail = p[start:].strip()
+        if tail:
+            sents.append(tail)
+        result.append([s for s in sents if s])
+    return result
 
 
 def join_body(paras: list[list[str]]) -> str:
-    return "\n\n".join("".join(p) for p in paras if p)
+    out = []
+    for p in paras:
+        if not p:
+            continue
+        buf = ""
+        for s in p:
+            if buf and buf[-1] in _EN_END:
+                buf += " "
+            buf += s
+        out.append(buf)
+    return "\n\n".join(out)
 
 
 # ── AI 審稿 ───────────────────────────────────────────────────────────

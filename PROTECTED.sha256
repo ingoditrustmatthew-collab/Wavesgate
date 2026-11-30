@@ -1,6 +1,7 @@
 # 受保護檔案雜湊（sha256，已去除換行符差異）。由 tools/update_protected.py 產生。
 5ca3812b6b1805fa9655dac405050941c095362aef7e1d4e9628c8d9c28e484e  tests/test_d2.py
 41a6c36cc77766caac1ef0319b486e91d2522722fe69bb4fe62fd9d69287e666  tests/test_d3.py
+57ae4eb3670541f2071140c805c2b71505009240b6f70075ffebe6d69175f53f  tests/test_d4a.py
 c17dfcb25f832e1a62ac03c1dd2c51b754c45f31aca1e895ec8d62151da0b35c  tests/test_w1.py
 addaae1b860858568b7d15fa7b86f52a53b4d78fb7397cde961c69ee01144436  tests/test_w2.py
 b5c00431aa5a70e8ce6dc434c310bedabb4a2c206ecf142b3984e029e9b2b3ee  tests/test_w3.py

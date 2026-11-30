@@ -36,7 +36,11 @@ _MONTHS = {"January": "1月", "February": "2月", "March": "3月", "April": "4�
 
 
 def _fix_english(body: str) -> tuple[str, list[str]]:
-    """把 AI 偶爾漏譯的常見英文普通名詞換成中文（只換小寫完整單字，不動公司名）；回傳殘留的小寫英文單字供觀察。"""
+    """把 AI 偶爾漏譯的常見英文普通名詞換成中文（只換小寫完整單字，不動公司名）；回傳殘留的小寫英文單字供觀察。
+    D4a：只有中文為主（非空白字元中 CJK 超過 20%）才替換；英文稿原樣返回，殘留為空清單。"""
+    nonspace = re.sub(r"\s", "", body)
+    if nonspace and len(re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff]", nonspace)) <= 0.20 * len(nonspace):
+        return body, []
     body = re.sub(r"(?<![A-Za-z])alleged\s+spy(?![A-Za-z])", "據稱的間諜", body)
     body = re.sub(r"(?<![A-Za-z])alleged(?![A-Za-z])", "據稱", body)
     body = re.sub(r"(?<![A-Za-z])oil\s+prices?(?![A-Za-z])", "油價", body)
@@ -57,8 +61,18 @@ MARK = r"[【\[（(]\s*N\d+(?:\s*[,、，/及和]\s*N?\d+)*\s*[】\]）)]"
 
 
 def _normalize_marks(body: str) -> str:
-    """AI 偶爾把標記放在句號後面：移到句號前面，才會跟著正確的句子（被刪句時標記一起消失）。"""
-    return re.sub(r"([。！？])\s*((?:" + MARK + r"\s*)+)", lambda m: m.group(2).strip() + m.group(1), body)
+    """AI 偶爾把標記放在句號後面：移到句號前面，才會跟著正確的句子（被刪句時標記一起消失）。
+    D4a：同時處理中文 。！？ 與英文 .!?；標記後原本的空白要保留。"""
+    pat = re.compile(r"([。！？.!?])\s*((?:" + MARK + r"\s*)+)")
+
+    def repl(m):
+        marks = m.group(2)
+        tail = re.search(r"\s+$", marks)
+        if tail:
+            return marks[:tail.start()] + m.group(1) + tail.group(0)
+        return marks + m.group(1)
+
+    return pat.sub(repl, body)
 
 
 def _marked_ids(body: str) -> set[int]:

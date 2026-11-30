@@ -1,6 +1,6 @@
 """
-數據抓取（v1.6.0）：官方 RSS 為主；每個來源可有多個備用網址，備用來源的條目「併入」而不是取代。
-新增官方來源：聯準會、勞工統計局；Google News RSS 只當作標題備援（無摘要）。
+數據抓取（v1.10.4 / D2）：來源改為 Wavesgate 的英文電信來源，清單在 scripts/sources_en.py。
+抓取、備用網址、時間窗、去重與診斷機制沿用主專案 v1.10.4；Google News RSS 只當標題來源（無摘要）。
 新網址未必都有效，試跑 Summary 的「來源診斷」會逐一列出。
 """
 __version__ = "1.10.4"
@@ -9,175 +9,33 @@ from datetime import datetime, timedelta, timezone
 
 import feedparser, requests
 
+import sources_en as _EN
+
 log = logging.getLogger(__name__)
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; PodcastBot/1.0)"}
 DEFAULT_AGE_H = 30
-# 更新較慢的專業媒體放寬時間窗（小時）；否則一直是 0 則
-MAX_AGE_H = {"Bloomberg NEF": 96, "Energy Storage News": 72, "RCR Wireless": 72, "Telecoms.com": 72,
-             "SDxCentral": 72, "Investopedia": 72, "FierceWireless": 48, "Light Reading": 48}
+# 依來源分類放寬時間窗（小時）：政策與廠商發文少，窗口太短會一直是 0 則
+AGE_BY_CATEGORY = {"telecom": 72, "optical": 96, "satellite": 72, "policy": 168, "vendor": 168}
+MAX_AGE_H = {s["name"]: AGE_BY_CATEGORY.get(s["category"], DEFAULT_AGE_H) for s in _EN.SOURCES}
 DIAG: dict[str, dict] = {}      # 每個來源最後一次嘗試的結果（試跑 Summary 會列出）
 MAX_PER = 8
+# ── 來源清單：(顯示名稱, RSS) ────────────────────────────────
+# 唯一來源是 sources_en.SOURCES（Wavesgate 的英文電信來源），不在這裡另外維護。
+SOURCES = [(s["name"], s["url"]) for s in _EN.SOURCES]
 
-# ── 帳號清單：(顯示名稱, 官方RSS) ─────────────────────────────────────
-# 全部使用官方 RSS，nitter 已不可靠
-SOURCES = [
-    ("WSJ Markets",
-     "https://feeds.a.dj.com/rss/RSSMarketsMain.xml"),
+# 主專案用 Google News 主題搜尋補中文缺口；Wavesgate 的 Google News 來源已直接
+# 寫在 sources_en 裡，這裡不再額外產生來源。
+GNEWS_TOPICS = []
+GN_HINTS = {}
 
-    ("CNBC",
-     "https://www.cnbc.com/id/100003114/device/rss/rss.html"),
-
-    ("Bloomberg Markets",
-     "https://feeds.bloomberg.com/markets/news.rss"),
-
-    ("Seeking Alpha",
-     "https://seekingalpha.com/feed.xml"),
-
-    ("TechCrunch",
-     "https://techcrunch.com/feed/"),
-
-    ("MarketWatch",
-     "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
-
-    ("Yahoo Finance",
-     "https://finance.yahoo.com/rss/topstories"),
-
-    ("Investing.com",
-     "https://www.investing.com/rss/news.rss"),
-
-    ("Energy Storage News",
-     "https://www.energy-storage.news/feed/"),
-
-    ("Bloomberg NEF",
-     "https://about.bnef.com/feed/"),
-
-    # ── v1.5.0 新增（RSS 網址未在開發環境驗證；抓不到的會自動略過，試跑 Summary 會列出每個來源的則數）──
-    ("Financial Times",
-     "https://www.ft.com/rss/home"),
-
-    ("Benzinga",
-     "https://www.benzinga.com/feed"),
-
-    ("Investopedia",
-     "https://www.investopedia.com/feedbuilder/feed/getfeed?feedName=rss_headline"),
-
-    ("RCR Wireless",
-     "https://www.rcrwireless.com/feed"),
-
-    ("Telecoms.com",
-     "https://www.telecoms.com/feed/"),
-
-    ("FierceWireless",
-     "https://www.fiercewireless.com/rss/xml"),
-
-    ("Light Reading",
-     "https://www.lightreading.com/rss.xml"),
-
-    ("SDxCentral",
-     "https://www.sdxcentral.com/feed/"),
-
-    # ── v1.6.0 新增 ──
-    ("Federal Reserve",
-     "https://www.federalreserve.gov/feeds/press_all.xml"),
-
-    ("BLS",
-     "https://www.bls.gov/feed/bls_latest.rss"),
-
-    ("Nasdaq",
-     "https://www.nasdaq.com/feed/rssoutbound?category=Markets"),
-
-    ("Mobile World Live",
-     "https://www.mobileworldlive.com/feed/"),
-
-    ("Utility Dive",
-     "https://www.utilitydive.com/feeds/news/"),
-
-    ("Electrek",
-     "https://electrek.co/feed/"),
-]
-
-def _gnews(q: str) -> str:
-    return f"https://news.google.com/rss/search?q={q}+when:2d&hl=en-US&gl=US&ceid=US:en"
-
-
-# ── v1.8.0 新增：依主題補強的專業來源（網址未驗證，以試跑「來源診斷」為準；抓不到會自動略過）──
-SOURCES += [
-    ("Semiconductor Engineering", "https://semiengineering.com/feed/"),
-    ("EE Times",                  "https://www.eetimes.com/feed/"),
-    ("SpaceNews",                 "https://spacenews.com/feed/"),
-    ("Via Satellite",             "https://www.satellitetoday.com/feed/"),
-    ("POWER Magazine",            "https://www.powermag.com/feed/"),
-    ("Canary Media",              "https://www.canarymedia.com/rss.rss"),
-    ("Data Center Dynamics",      "https://www.datacenterdynamics.com/en/rss/"),
-    ("EIA Today in Energy",       "https://www.eia.gov/rss/todayinenergy.xml"),
-    ("OilPrice.com",              "https://oilprice.com/rss/main"),
-    ("Rigzone",                   "https://www.rigzone.com/news/rss/rigzone_latest.aspx"),
-    # 資安與數據中心基礎設施（v1.8.1）
-    ("Krebs on Security",         "https://krebsonsecurity.com/feed/"),
-    ("BleepingComputer",          "https://www.bleepingcomputer.com/feed/"),
-    ("The Hacker News",           "https://feeds.feedburner.com/TheHackersNews"),
-    ("SecurityWeek",              "https://feeds.feedburner.com/securityweek"),
-    ("Dark Reading",              "https://www.darkreading.com/rss.xml"),
-    ("CISA Advisories",           "https://www.cisa.gov/cybersecurity-advisories/all.xml"),
-    ("Data Center Knowledge",     "https://www.datacenterknowledge.com/rss.xml"),
-    ("The Record",                "https://therecord.media/feed"),
-    ("Microsoft Security",        "https://www.microsoft.com/en-us/security/blog/feed/"),
-    # 貴金屬與關鍵礦產（v1.9.0，網址未驗證，以試跑「來源診斷」為準）
-    ("Mining.com",                "https://www.mining.com/feed/"),
-    ("Kitco",                     "https://www.kitco.com/rss/KitcoNews.xml"),
-    ("Northern Miner",            "https://www.northernminer.com/feed/"),
-]
-# Google News 關鍵字搜尋（公開 RSS，只有標題；補專門主題的缺口）。標籤以「Google News｜」開頭，摘要不使用。
-GNEWS_TOPICS = [
-    ("記憶體與 HBM",   "HBM+OR+DRAM+OR+Micron+OR+%22SK+hynix%22", "A2"),
-    ("AI 晶片",        "Nvidia+OR+AMD+OR+Broadcom+AI+chips", "A1"),
-    ("晶圓製造與設備", "TSMC+OR+ASML+OR+%22advanced+packaging%22", "A3"),
-    ("變壓器與電網設備", "transformer+shortage+OR+%22grid+equipment%22+OR+substation+OR+switchgear", "B2"),
-    ("數據中心供電",   "%22data+center%22+power+demand+OR+%22behind-the-meter%22", "B4"),
-    ("油氣與油價",     "oil+prices+OR+OPEC+OR+LNG", "B5"),
-    ("6G 與下一代網路", "6G+OR+%22next-generation+network%22+OR+%22open+RAN%22", "A7"),
-    ("衛星與太空",     "%22direct-to-cell%22+OR+Starlink+OR+%22AST+SpaceMobile%22+OR+%22Rocket+Lab%22", "A6"),
-    ("電信運營商",     "Verizon+OR+AT%26T+OR+T-Mobile+capex+OR+fiber", "B6"),
-    ("電信設備",       "Ericsson+OR+Nokia+OR+Corning+OR+Ciena", "B7"),
-    ("資安與駭客事件", "cyberattack+OR+ransomware+OR+%22zero-day%22+OR+%22data+breach%22", "S1"),
-    ("資安公司",       "%22Palo+Alto+Networks%22+OR+CrowdStrike+OR+Zscaler+OR+Cloudflare+OR+Fortinet", "S1"),
-    ("機櫃與散熱",     "%22data+center%22+cooling+OR+Vertiv+OR+%22liquid+cooling%22+OR+nVent", "S3"),
-    ("重大駭客與加密貨幣盜竊", "%22crypto%22+hack+OR+%22exchange+hack%22+OR+%22stolen+crypto%22+OR+%22crypto+theft%22", "S1"),
-    ("上市公司資安事件", "%22data+breach%22+OR+ransomware+company+shares+OR+%228-K%22+cybersecurity+incident", "S1"),
-    ("貴金屬",         "gold+price+OR+silver+price+OR+%22precious+metals%22", "M1"),
-    ("銅與關鍵礦產",   "copper+price+OR+%22rare+earth%22+OR+%22critical+minerals%22+OR+lithium+miner", "M2"),
-    ("鈾與核燃料",     "uranium+OR+Cameco+OR+Centrus+OR+%22nuclear+fuel%22", "M3"),
-    ("數據中心樓控與工控攻擊", "%22data+center%22+HVAC+OR+SCADA+OR+%22cooling+system%22+cyberattack+OR+hack", "S3"),
-]
-for _n, _q, _h in GNEWS_TOPICS:
-    SOURCES.append((f"Google News｜{_n}", _gnews(_q)))
-GN_HINTS = {f"Google News｜{n}": h for n, _, h in GNEWS_TOPICS}
-
-# 備用網址（依序嘗試，條目併入；官方源條目不足 2 則才會啟動）
+# 備用網址（依序嘗試，條目併入；主來源條目不足 2 則才會啟動）
 FALLBACKS = {
-    "Bloomberg Markets": ["https://feeds.bloomberg.com/technology/news.rss"],
-    "Bloomberg NEF":     ["https://www.bnef.com/core/search/news.rss"],
-    "Seeking Alpha":     ["https://seekingalpha.com/market_currents.xml"],
-    "FierceWireless":    ["https://www.fierce-network.com/rss/xml"],
-    "RCR Wireless":      ["https://www.rcrwireless.com/feed/", _gnews("site:rcrwireless.com")],
-    "Telecoms.com":      ["https://telecoms.com/feed/", _gnews("site:telecoms.com")],
-    "WSJ Markets":       ["https://feeds.a.dj.com/rss/RSSWSJD.xml", _gnews("site:wsj.com+markets")],
-    "Yahoo Finance":     ["https://finance.yahoo.com/news/rssindex",
-                          "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,NVDA,AAPL,MSFT&region=US&lang=en-US",
-                          _gnews("site:finance.yahoo.com")],
-    "Investopedia":      [_gnews("site:investopedia.com")],
-    "SDxCentral":        [_gnews("site:sdxcentral.com")],
-    "Federal Reserve":   ["https://www.federalreserve.gov/feeds/press_monetary.xml"],
-    "Mining.com":        [_gnews("site:mining.com")],
-    "Kitco":             [_gnews("site:kitco.com")],
-    "Northern Miner":    [_gnews("site:northernminer.com")],
-    "The Record":        [_gnews("site:therecord.media")],
+    "RCR Wireless": ["https://www.rcrwireless.com/feed/"],
 }
+
+# 基底測試 test_v1104.py 會檢查這個鍵（該測試已凍結不能改），留著不影響抓取。
 TIMEOUT = {"Nasdaq": 8}
-MAX_AGE_H.update({"Krebs on Security": 72, "BleepingComputer": 36, "The Hacker News": 36, "SecurityWeek": 48, "Dark Reading": 48,
-                  "CISA Advisories": 168, "Data Center Knowledge": 72, "Semiconductor Engineering": 48, "EE Times": 48, "SpaceNews": 48, "Via Satellite": 72, "POWER Magazine": 72,
-                  "Mining.com": 36, "Kitco": 36, "Northern Miner": 72, "The Record": 48, "Microsoft Security": 168, "Canary Media": 72, "Data Center Dynamics": 48, "EIA Today in Energy": 168, "OilPrice.com": 36, "Rigzone": 36,"Federal Reserve": 240, "BLS": 240, "Utility Dive": 48, "Electrek": 36, "Mobile World Live": 72})
 
 
 def _parse(url: str, label: str) -> list[dict]:
@@ -194,6 +52,9 @@ def _parse(url: str, label: str) -> list[dict]:
         diag["entries"] = len(feed.entries)
         items = []
         newest = None
+        # Google News 的 RSS 只有標題，沒有可用的摘要（判斷網址而不是來源名稱，
+        # 因為新來源的顯示名稱不再以「Google News」開頭）。
+        is_gnews = "news.google.com" in url
         for e in feed.entries[:MAX_PER]:
             # 解析發布時間
             pub = datetime.now(timezone.utc)
@@ -218,7 +79,7 @@ def _parse(url: str, label: str) -> list[dict]:
             items.append({
                 "source":  base,
                 "title":   _title,
-                "summary": "" if base.startswith("Google News") else re.sub(r"<[^>]+>", " ", getattr(e, "summary", ""))[:400].strip(),
+                "summary": "" if is_gnews else re.sub(r"<[^>]+>", " ", getattr(e, "summary", ""))[:400].strip(),
                 "hint":    GN_HINTS.get(base, ""),
                 "url":     getattr(e, "link",    ""),
             })

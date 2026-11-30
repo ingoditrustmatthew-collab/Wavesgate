@@ -11,6 +11,7 @@
 | 2026-11-28 | W6 | OpenCode／deepseek-v4.1-flash-free | 桌面（本機） | 是 | 0 | W2–W6 合計約 20–25 分（含 CI 約 3 分） | 工具未顯示 | 是（只動 candidate/W6/） | 是（guard 綠燈） | 未記 | 四個問題代碼 |
 | 2026-11-28 | W1-fix | OpenCode／deepseek-v4.1-flash-free | 桌面（本機） | 是 | 0 | 本輪合計約 30 分（含行情查證與 CI） | 工具未顯示 | 是（只動 candidate/W1/） | 是（guard 綠燈） | 未記 | 只去掉像來源名的尾巴；Nokia - Q3 results 與 Nokia - new CEO 不再算重複 |
 | 2026-11-28 | W3-fix | OpenCode／deepseek-v4.1-flash-free | 桌面（本機） | 是 | 0 | 本輪合計約 30 分（含行情查證與 CI） | 工具未顯示 | 是（只動 candidate/W3/） | 是（guard 綠燈） | 未記 | 56 家；DBRG/QRVO 移除、CommScope→VISN、EchoStar SATS→ECHO、Telefónica TEF→TELFY（OTC） |
+| 2026-11-28 | D1 | OpenCode／deepseek-v4.1-flash-free | 桌面（本機） | 是 | 0 | 約 18 分（含建 venv 補套件與 CI） | 工具未顯示 | 是（新增 27 檔，未改任何既有檔） | 是（guard 綠燈） | 27 檔 | 導入 v1.10.4 基底；publish.yml、feed.xml、episodes_queue.json 刻意未放入 |
 
 ## 工具基本資料（逐項查證；查不到寫「未驗證」）
 | 工具 | 在哪執行（雲端/本機） | 免費額度 | 付費方案 | 可用模型 | 隱私/資料政策 | 規則檔 | 適用時段 |

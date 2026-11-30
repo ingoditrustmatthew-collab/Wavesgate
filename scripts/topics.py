@@ -8,6 +8,12 @@
 """
 import re
 
+try:                                               # D3：電信英文分類與公司代碼（純規則，不連網、不呼叫 AI）
+    import topics_en as _topics_en
+    import tickers_en as _tickers_en
+except Exception:
+    _topics_en = _tickers_en = None
+
 __version__ = "1.10.4"
 try:
     from version import RELEASE as _REL
@@ -35,6 +41,18 @@ SECTIONS = [
     ("貴金屬與關鍵礦產", [("M1", "貴金屬（黃金、白銀、鉑）"), ("M2", "銅與關鍵礦產（稀土、鋰、鎳、鈷）"), ("M3", "鈾與核燃料")]),
 ]
 NAMES = {k: n for _, subs in SECTIONS for k, n in subs}
+
+# D3：電信英文分類（與舊 bucket 並存，不影響舊分類）
+T_NAMES = {
+    "N1": "RAN and 5G/6G",
+    "N2": "Operator networks and outages",
+    "N3": "Fiber, optical and transport",
+    "N4": "Satellite and direct-to-cell",
+    "N5": "Spectrum and regulation",
+    "N6": "Test and measurement",
+    "F1": "Company and financial news",
+    "X": "Other",
+}
 
 # 越前面的細項，同分時越優先（具體的在前、泛用的在後）
 PRIORITY = ["S3", "S1", "S2", "M3", "M2", "M1", "B2", "B4", "B3", "B1", "B5", "A2", "A1", "A3", "A5", "A6", "A7", "A4", "B6", "B7", "C3", "C2", "C1"]
@@ -167,10 +185,27 @@ def in_watchlist(item: dict) -> bool:
     return any(w.lower() in text for w in WATCHLIST)
 
 
+def telecom_class(item: dict) -> str:
+    """D3：電信英文分類（N1–N6／F1／X）。摘要缺漏或為 None 都不報錯。"""
+    if _topics_en is None:
+        return "X"
+    return _topics_en.classify(item.get("title") or "", item.get("summary") or "")
+
+
+def companies_in(item: dict) -> list:
+    """D3：從標題與摘要找出提到的上市公司代號（依出現順序，不重複）。"""
+    if _tickers_en is None:
+        return []
+    text = f"{item.get('title') or ''} {item.get('summary') or ''}"
+    return _tickers_en.find_companies(text)
+
+
 def tag_items(items: list[dict]) -> list[dict]:
     for it in items:
         it["bucket"] = classify(it)
         it["watch"] = in_watchlist(it)
+        it["tclass"] = telecom_class(it)
+        it["tickers"] = companies_in(it)
     return items
 
 

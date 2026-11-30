@@ -1,7 +1,7 @@
-"""人類才執行：python tools/update_protected.py。重算 PROTECTED.sha256（測試檔與保護檢查本身）。"""
+"""人類才執行：python tools/update_protected.py。重算 PROTECTED.sha256（W 卡與 D 卡的測試檔、與保護檢查本身）。"""
 import glob, hashlib, os
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-FILES = sorted(os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "tests", "test_w*.py")))
+FILES = sorted(os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "tests", "test_[wd]*.py")))
 FILES += ["tests/_load.py", "tests/test_protected.py"]
 lines = ["# 受保護檔案雜湊（sha256，已去除換行符差異）。由 tools/update_protected.py 產生。"]
 for rel in FILES:

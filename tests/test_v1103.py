@@ -23,7 +23,7 @@ assert not rem2
 
 # 影響只留高分
 t = P._notes_text([("AI", notes)])
-assert "可能影響：影響A　（重要度 5）" in t and "可能影響：無　（重要度 3）" in t
+assert "Possible impact: 影響A | Importance: 5" in t and "Possible impact: none | Importance: 3" in t
 
 # 分段審稿
 calls = []

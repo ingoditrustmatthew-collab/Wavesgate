@@ -9,6 +9,7 @@ import logging, os, re
 
 import analyzer as A
 import numcheck as N
+from texts_en import AUDIT_PROMPT
 
 log = logging.getLogger(__name__)
 __version__ = "1.10.3"
@@ -19,14 +20,6 @@ MIN_BODY_CHARS = int(os.environ.get("MIN_BODY_CHARS", "") or 500)
 _AUDIT_LIMIT = {"groq": 9000, "cloudflare": 16000, "gemini": 60000}
 CHUNK = {"groq": 18, "cloudflare": 14, "gemini": 60}
 _AUDIT_ORDER = ["groq", "cloudflare", "gemini"]
-
-AUDIT_PROMPT = """你是嚴格的事實審稿員。下面有「新聞筆記」與「播報稿」（播報稿每句前面有編號）。
-請找出播報稿中符合任一情況的句子，只輸出它們的編號：
-1. 含有筆記裡沒有的具體事實、事件、人名、數字或日期；
-2. 提出筆記沒有說過的原因、背景、技術指標、市場數據或預測；
-3. 數字或單位與筆記不一致。
-輸出格式：編號用逗號分隔，例如 3,7,12；完全沒有問題就只輸出 NONE。不要任何解釋。
-不算違規：轉場句、開頭綜述的概括、以「可能」「值得留意」描述影響且沒有加入新事實的句子。"""
 
 
 # ── 切句 ──────────────────────────────────────────────────────────────
@@ -113,7 +106,7 @@ def _notes_for_chunk(notes_text: str, sents: list[str]) -> str:
 
 def _audit_chunk(prov: str, numbered: list[str], notes_text: str, start: int) -> set[int]:
     script_block = "\n".join(f"[{start + i + 1}] {s}" for i, s in enumerate(numbered))
-    prompt = f"{AUDIT_PROMPT}\n\n【新聞筆記】\n{_notes_for_chunk(notes_text, numbered)}\n\n【播報稿】\n{script_block}"
+    prompt = f"{AUDIT_PROMPT}\n\n[News notes]\n{_notes_for_chunk(notes_text, numbered)}\n\n[Broadcast script]\n{script_block}"
     if len(prompt) > _AUDIT_LIMIT.get(prov, 9000):
         raise ValueError(f"輸入太長（{len(prompt)} 字元）")
     text = A._REGISTRY[prov][1](prompt, 200)
@@ -179,18 +172,39 @@ def clean_body(body: str, allowed_texts: list[str], notes_text: str, writer: str
 
 
 # ── 保底稿：完全不經過 AI 撰寫 ───────────────────────────────────────────
+_NONE = ("無", "无", "none", "n/a", "")
+
+
+def _english_sentence(value: str) -> str:
+    """去掉結尾的 。或 . 後補一個英文句號；值是「無／none」或空的回傳空字串。"""
+    v = (value or "").strip()
+    if v.strip(" 。.").lower() in _NONE:
+        return ""
+    return v.rstrip("。.").rstrip() + "."
+
+
 def safe_script(groups_notes: list[tuple[str, list[dict], str]]) -> str:
-    """groups_notes: [(組名, 筆記列表, 語言)]；只用中文筆記（英文的不唸，避免半中半英）。"""
+    """groups_notes: [(組名, 筆記列表, 語言)]；中文組照舊，非中文組組成英文保底稿。"""
     out = []
     for name, notes, lang in groups_notes:
-        if lang != "zh" or not notes:
+        if not notes:
             continue
-        lines = [f"先來看{name}。"]
+        if (lang or "zh") == "zh":
+            lines = [f"先來看{name}。"]
+            for r in notes:
+                fact = r["fact"].rstrip("。.")
+                impact = r["impact"].rstrip("。.")
+                bg = r.get("background", "").rstrip("。.")
+                extra = "".join(f"{x}。" for x in (bg, impact) if x and x != "無")
+                lines.append(f"{fact}。{extra}")
+            out.append("".join(lines))
+            continue
+        # 英文：每組開頭 First／Next，之後每則筆記依序唸 fact、background、impact
+        sents = [f"{'First' if not out else 'Next'}, {name[:1].lower()}{name[1:]}."]
         for r in notes:
-            fact = r["fact"].rstrip("。.")
-            impact = r["impact"].rstrip("。.")
-            bg = r.get("background", "").rstrip("。.")
-            extra = "".join(f"{x}。" for x in (bg, impact) if x and x != "無")
-            lines.append(f"{fact}。{extra}")
-        out.append("".join(lines))
+            for key in ("fact", "background", "impact"):
+                s = _english_sentence(r.get(key, ""))
+                if s:
+                    sents.append(s)
+        out.append(" ".join(sents))
     return "\n\n".join(out)

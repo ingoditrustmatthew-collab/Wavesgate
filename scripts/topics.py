@@ -217,6 +217,15 @@ def count_by_bucket(items) -> dict[str, int]:
     return out
 
 
+def count_by_tclass(items) -> dict[str, int]:
+    """D4c：依電信分類（tclass）計數；缺漏或空值都算 "X"。"""
+    out: dict[str, int] = {}
+    for it in items:
+        k = (it.get("tclass") if isinstance(it, dict) else it) or "X"
+        out[k] = out.get(k, 0) + 1
+    return out
+
+
 # ── 統計表（R2 全文頁與說明欄用；不口播）────────────────────────────
 def render_stats(fetched: dict[str, int], covered: dict[str, int]) -> dict:
     total_c = sum(covered.values())
@@ -236,4 +245,34 @@ def render_stats(fetched: dict[str, int], covered: dict[str, int]) -> dict:
     html.append("</tbody></table>")
     return {"md": "\n".join(md) + "\n", "html": "".join(html),
             "line": f"本集統計：共 {total_c} 則新聞（" + "、".join(line_parts) + "）。",
+            "total_covered": total_c, "total_fetched": total_f}
+
+
+# ── 英文統計表（D4c：R2 全文頁與說明欄用；不口播）────────────────────
+_T_ROWS = ["N1", "N2", "N3", "N4", "N5", "N6", "F1"]
+
+
+def render_stats_en(fetched: dict[str, int], covered: dict[str, int]) -> dict:
+    total_c = sum(covered.values())
+    total_f = sum(fetched.values())
+    lead = (f"This episode covers **{total_c}** news items (matched to the script); "
+            f"{total_f} items were fetched from sources today.")
+    md = [f"## Today's coverage (v{_REL})", "", lead, "", "| Topic | Covered | Fetched |", "|---|---|---|"]
+    html = [f"<h2>Today's coverage (v{_REL})</h2>",
+            f"<p>This episode covers <strong>{total_c}</strong> news items (matched to the script); "
+            f"{total_f} items were fetched from sources today.</p>",
+            "<table><thead><tr><th>Topic</th><th>Covered</th><th>Fetched</th></tr></thead><tbody>"]
+    line_parts = []
+    for k in _T_ROWS:
+        c, f = covered.get(k, 0), fetched.get(k, 0)
+        name = T_NAMES.get(k, k)
+        md.append(f"| {name} | {c} | {f} |")
+        html.append(f"<tr><td>{name}</td><td>{c}</td><td>{f}</td></tr>")
+        if c:
+            line_parts.append(f"{name} {c}")
+    md.append(f"| {T_NAMES['X']} | {covered.get('X', 0)} | {fetched.get('X', 0)} |")
+    html.append(f"<tr><td>{T_NAMES['X']}</td><td>{covered.get('X', 0)}</td><td>{fetched.get('X', 0)}</td></tr>")
+    html.append("</tbody></table>")
+    line = f"Coverage: {total_c} news items" + (f" ({'; '.join(line_parts)})" if line_parts else "") + "."
+    return {"md": "\n".join(md) + "\n", "html": "".join(html), "line": line,
             "total_covered": total_c, "total_fetched": total_f}

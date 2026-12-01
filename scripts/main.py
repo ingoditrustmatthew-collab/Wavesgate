@@ -392,11 +392,14 @@ async def main():
     u = result["used"]
     print(f"   主體 {len(result['body'])} 字（AI 原稿 {result['raw_len']} 字，刪除 {u['removed']} 句；"
           f"審稿：{u['audit_status']}；保底稿：{u['safe_mode']}）")
-    import tts as _T
-    _est = _T.estimate_seconds(script)
-    print(f"   全稿 {len(script)} 字（估算朗讀約 {_est // 60}分{_est % 60}秒，中文與英數分開計；目標 9 分鐘內）")
-    if _est > 9 * 60 + 30:
-        print("   ⚠️ 估算超過 9 分 30 秒")
+    import speech_est as _S
+    _est = _S.estimate_seconds(script)
+    _words = len(re.findall(r"[A-Za-z0-9]+(?:[\u2019'.,&%-][A-Za-z0-9]+)*", _S.clean(script)))
+    print(f"   Script: {_words} words (estimated read time {_est // 60}m{_est % 60:02d}s; target 5-6 min)")
+    if _est > 7 * 60:
+        print("   ⚠️ Estimated read time exceeds 7 minutes")
+    elif _est < 4 * 60:
+        print("   ⚠️ Estimated read time is under 4 minutes")
 
     # ③ TTS → MP3（存到 /tmp 避免汙染 repo）
     print("③ TTS 生成音頻...")

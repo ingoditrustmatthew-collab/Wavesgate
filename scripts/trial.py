@@ -46,9 +46,9 @@ def main():
 
     import re as _re, pathlib
 
-    def _est_min(text: str) -> str:          # 與 tts.py 相同的估算（中文 0.223 秒／字、英數 0.088 秒／字）
-        s = int(len(_re.findall(r"[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]", text)) * 0.223
-                + len(_re.findall(r"[A-Za-z0-9]", text)) * 0.088)
+    def _est_min(text: str) -> str:          # 與 tts.py 相同的估算（speech_est：英文詞數＋停頓）
+        from speech_est import estimate_seconds
+        s = estimate_seconds(text)
         return f"{s // 60} 分 {s % 60} 秒"
     mods = []                       # 直接讀檔案裡的版本號（不 import，避免缺套件造成誤報）
     for m in ("main", "episode", "pipeline", "analyzer", "guard", "frame", "numcheck", "market", "topics", "fetcher", "weekly", "tts", "watchlist", "prices", "updates"):

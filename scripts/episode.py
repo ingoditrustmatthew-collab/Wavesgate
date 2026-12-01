@@ -14,11 +14,11 @@ import numcheck as N
 import pipeline as P
 import re
 import topics as T
+from texts_en import MINIMAL_BODY
 
 log = logging.getLogger(__name__)
 __version__ = "1.10.4"
 
-MINIMAL_BODY = "這一集的新聞整理沒有順利完成。我們不憑空補充內容，新聞來源請參考文字版頁面的連結。"
 MIN_DAILY = guard.MIN_BODY_CHARS
 MIN_OTHER = 100
 
@@ -142,7 +142,7 @@ def _source_text(items: list[dict], digest: str) -> str:
 def build(now: datetime, mode: str, items: list[dict], digest: str = "", trace: list | None = None) -> dict:
     trace = trace if trace is not None else []
     slot = market.slot_date(now)
-    date_zh = market.date_zh(slot)
+    date_text = frame.date_en(slot)
     used: dict = {"groups": [], "writer": None, "auditor": None, "audit_status": "off",
                   "removed": 0, "safe_mode": False}
     pipe = None
@@ -151,7 +151,7 @@ def build(now: datetime, mode: str, items: list[dict], digest: str = "", trace: 
     # ① 主體
     if mode in ("daily",) and os.environ.get("TWO_STAGE", "1") != "0":
         try:
-            pipe = P.build_daily(items, date_zh, trace)
+            pipe = P.build_daily(items, date_text, trace)
             body = pipe["body"]
             used["groups"], used["writer"] = pipe["groups"], pipe["writer"]
             if not body:        # 統稿失敗：不再用「一次寫完」重試，直接走保底稿（筆記已有）
@@ -161,7 +161,7 @@ def build(now: datetime, mode: str, items: list[dict], digest: str = "", trace: 
             pipe = None
     if not body and pipe is None:
         try:
-            body = A.build_body(items, date_zh, mode, digest)
+            body = A.build_body(items, date_text, mode, digest)
             w = A.LAST_WINNER["provider"]
             if body:
                 used["writer"] = {"provider": w, "model": A.LAST_MODEL.get(w, "")}
@@ -180,7 +180,7 @@ def build(now: datetime, mode: str, items: list[dict], digest: str = "", trace: 
     # ② 防幻覺：程式核對數字 + 另一個 AI 審稿，可疑句子直接刪除
     report: dict = {}
     if body:
-        notes_text = pipe["notes_compact"] if pipe else (digest[:12000] if digest else A._items_block(items, date_zh))
+        notes_text = pipe["notes_compact"] if pipe else (digest[:12000] if digest else A._items_block(items, date_text))
         writer_key = (used["writer"] or {}).get("provider", "")
         body, report = guard.clean_body(body, [_source_text(items, digest)], notes_text, writer_key,
                                         enable_audit=os.environ.get("AUDIT", "1") != "0")
@@ -208,8 +208,9 @@ def build(now: datetime, mode: str, items: list[dict], digest: str = "", trace: 
             ok = (r.get("id") in marked) or _is_covered(body, r["fact"])
             cov_rows.append({**r, "covered": ok})
             if ok:
-                covered[r["bucket"]] = covered.get(r["bucket"], 0) + 1
-        stats = T.render_stats(T.count_by_bucket(items), covered)
+                key = r.get("tclass", "X") or "X"
+                covered[key] = covered.get(key, 0) + 1
+        stats = T.render_stats_en(T.count_by_tclass(items), covered)
 
     body, english_words = _fix_english(body)
 

@@ -1,11 +1,13 @@
 """
-價格模組（v1.10.0）：用程式算價格事實，全部不經 AI。
-  ① 觀察列表每檔：今日收盤是否為「滾動 21 個交易日」的最高或最低收盤價
-  ② 各分類指數型基金（ETF）近 21 個交易日漲跌
-v1.10.0 起日更集數會把它變成一小段固定句型口播（spoken）；R2 文稿頁／試跑顯示完整表格（render_md）。
-資料來源依序：Yahoo 圖表介面（調整後收盤價，避免拆股造成假新低）→ Stooq 日線 CSV。
-安全設計：先用 SPY 試連，兩個來源都失敗就整個略過（不等 60 檔逐一逾時）；SPY 最新日期不等於交易日（資料過期或還沒收盤）也整段略過。
-User-Agent 只用誠實的程式名稱，不偽裝瀏覽器。
+Price module (v1.10.4): the program computes every price fact, nothing goes through AI.
+  1. Every watchlist symbol: is today's close the highest or lowest of the past 21 trading days?
+  2. Telecom ETFs: change over the past 21 trading days
+The daily episode speaks it as a short fixed set of sentences (spoken); the transcript page and trial summary show the full table (render_md).
+Sources, in order: Yahoo chart API (adjusted close, so splits do not create fake lows) -> Stooq daily CSV.
+Safety: PROBE (SPY) is fetched first; if both sources fail, the whole price section is skipped instead of waiting on 32 timeouts.
+If the probe's latest date is not the trading day (data stale or market not closed yet), the section is skipped as well.
+D4d: the watchlist and every spoken string are now telecom names in English.
+User-Agent names the program honestly; it does not pretend to be a browser.
 """
 import csv, functools, io, json, logging, os, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +19,7 @@ from watchlist import WATCH, LEAD
 __version__ = "1.10.4"
 log = logging.getLogger(__name__)
 WINDOW = 21
-SPOKEN_SECS = {"大盤", "AI 與半導體", "資安與數據中心", "貴金屬與關鍵礦產"}   # v1.10.3：口播只念這四組，其餘留在 R2
+PROBE = "SPY"                      # only used to check "is the data from the latest trading day?"; not part of WATCH
 _UA = {"User-Agent": "TechStockMarket-daily/1.10 (podcast research script)"}
 _ET = ZoneInfo("America/New_York")
 _CACHE: dict[str, dict] = {}
@@ -55,7 +57,7 @@ def _stooq(sym: str) -> tuple[list[float], str]:
     rows = [r for r in csv.DictReader(io.StringIO(_get(f"https://stooq.com/q/d/l/?s={sym.lower()}.us&i=d")))
             if r.get("Close") not in (None, "", "null")]
     if not rows:
-        raise ValueError("stooq 沒有資料列（可能被限流或格式改變）")
+        raise ValueError("stooq returned no rows (possibly rate-limited or format changed)")
     return [float(r["Close"]) for r in rows], rows[-1]["Date"]
 
 
@@ -72,31 +74,31 @@ def closes_for(sym: str, expect: str = "") -> tuple[list[float], str, str]:
                 if last > best[1]:
                     best = (c, last, name)
             else:
-                err = f"{name}:資料不足({len(c)})"
+                err = f"{name}:insufficient data({len(c)})"
         except Exception as e:
             err = f"{name}:{type(e).__name__}"
     return best if best[0] else ([], "", err)
 
 
 def diagnose() -> str:
-    """過期時給試跑看的診斷：兩個來源各自的最新日期與最後幾筆。"""
+    """When the data is stale: what each source last saw (for the trial summary)."""
     bits = []
     try:
-        d = json.loads(_get("https://query1.finance.yahoo.com/v8/finance/chart/SPY?range=1mo&interval=1d"))
+        d = json.loads(_get(f"https://query1.finance.yahoo.com/v8/finance/chart/{PROBE}?range=1mo&interval=1d"))
         res = d["chart"]["result"][0]
         ts = res.get("timestamp") or []
         adj = ((res["indicators"].get("adjclose") or [{}])[0].get("adjclose") or [])[-3:]
         raw = res["indicators"]["quote"][0]["close"][-3:]
         days = [datetime.fromtimestamp(t, _ET).date().isoformat() for t in ts[-3:]]
-        bits.append(f"yahoo 最後三筆日期 {days}；收盤 {raw}；調整後收盤 {adj}")
+        bits.append(f"yahoo last three dates {days}; close {raw}; adjusted close {adj}")
     except Exception as e:
-        bits.append(f"yahoo 診斷失敗 {type(e).__name__}")
+        bits.append(f"yahoo diagnosis failed {type(e).__name__}")
     try:
-        c, last = _stooq("SPY")
-        bits.append(f"stooq 最新日期 {last}")
+        c, last = _stooq(PROBE)
+        bits.append(f"stooq latest date {last}")
     except Exception as e:
-        bits.append(f"stooq 診斷失敗 {type(e).__name__}")
-    return "；".join(bits)
+        bits.append(f"stooq diagnosis failed {type(e).__name__}")
+    return "; ".join(bits)
 
 
 def analyze(closes: list[float]) -> dict | None:
@@ -115,14 +117,15 @@ def run(slot_iso: str = "", fetch=closes_for) -> dict:
     out = {"rows": [], "alerts": [], "fail": [], "sources": {}, "asof": "", "stale": False, "error": ""}
     if fetch is closes_for and slot_iso:
         fetch = functools.partial(closes_for, expect=slot_iso)
-    probe_c, probe_d, probe_src = fetch("SPY")
+    probe_c, probe_d, probe_src = fetch(PROBE)
     if not probe_c:
-        out["error"] = f"價格來源連不上（SPY：{probe_src}）"
+        out["error"] = f"Price sources unreachable ({PROBE}: {probe_src})"
         return out
     out["asof"] = probe_d
     if slot_iso and probe_d != slot_iso:
         out["stale"] = True
-        out["error"] = f"價格最新日期 {probe_d} 與交易日 {slot_iso} 不符（資料過期或尚未收盤），本集不使用"
+        out["error"] = (f"Latest price date {probe_d} does not match trading day {slot_iso} "
+                        f"(data stale or market not yet closed); not used this episode")
         try:
             out["diag"] = diagnose()
         except Exception:
@@ -137,7 +140,7 @@ def run(slot_iso: str = "", fetch=closes_for) -> dict:
         name, kind, sec = WATCH[sym]
         a = analyze(closes) if closes else None
         if not a:
-            out["fail"].append(f"{sym}（{src}）")
+            out["fail"].append(f"{sym} ({src})")
             continue
         out["sources"][src] = out["sources"].get(src, 0) + 1
         out["rows"].append({"sym": sym, "name": name or sym, "kind": kind, "sec": sec, "date": last, **a})
@@ -157,77 +160,105 @@ def get(slot_iso: str = "", fetch=closes_for) -> dict:
         t0 = time.time()
         while slot_iso and wait_min > 0 and (res.get("stale") or (res.get("error") and not res.get("rows"))) \
                 and time.time() - t0 < wait_min * 60:
-            log.info("   價格資料還沒更新到交易日，1 分鐘後重試")
+            log.info("   price data has not reached the trading day yet; retrying in 1 minute")
             time.sleep(60)
             res = run(slot_iso, fetch)
         _CACHE[slot_iso] = res
     return _CACHE[slot_iso]
 
 
-def _join(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else "、".join(names[:-1]) + " 與 " + names[-1]
+_ETF_PHRASES = {"Telecom ETFs": "In telecom exchange-traded funds"}
+
+
+def _join(items: list[str]) -> str:
+    """One item as is; two with " and "; three or more with commas plus a final " and "."""
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        return f"{items[0]} and {items[1]}"
+    return ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def _letters(sym: str) -> str:
+    """Ticker spoken letter by letter: IYZ -> I Y Z."""
+    return " ".join(sym)
 
 
 def spoken(res: dict) -> str:
-    """日更集數口播的一小段（固定句型、中立、不含任何建議）。資料不可用就回空字串。"""
+    """One short paragraph for the daily episode (fixed wording, neutral, no advice). Empty when the data is unusable."""
     if not res.get("rows") or res.get("stale"):
         return ""
     by = {r["sym"]: r for r in res["rows"]}
-    parts = []
+    core: list[str] = []
     for sec, syms in LEAD:
-        if sec not in SPOKEN_SECS:
-            continue
-        bits = [f"{s} {'上漲' if by[s]['chg21'] >= 0 else '下跌'} {abs(by[s]['chg21']):.1f}%" for s in syms if s in by]
+        bits = [f"{_letters(s)} is {'up' if by[s]['chg21'] >= 0 else 'down'} {abs(by[s]['chg21']):.1f}%"
+                for s in syms if s in by]
         if bits:
-            parts.append(f"{sec}方面，" + "，".join(bits))
-    if not parts:
+            core.append(f"{_ETF_PHRASES.get(sec, 'In ' + sec.lower())}, {_join(bits)}.")
+    lead_syms = {s for _sec, syms in LEAD for s in syms}
+    for state, text in (("low", "a 21-day low"), ("high", "a 21-day high")):
+        for r in res["rows"]:
+            if r.get("kind") == "etf" and r.get("state") == state and r["sym"] in lead_syms:
+                core.append(f"{_letters(r['sym'])} closed at {text} today.")
+    stocks = [r for r in res["rows"] if r.get("kind") != "etf"]
+    ups = sorted([r for r in stocks if r["chg21"] > 0], key=lambda r: -r["chg21"])[:3]
+    if ups:
+        core.append("Among the companies we follow, the biggest gainers were "
+                    + _join([f"{r['name']} up {r['chg21']:.1f}%" for r in ups]) + ".")
+    downs = sorted([r for r in stocks if r["chg21"] < 0], key=lambda r: r["chg21"])[:3]
+    if downs:
+        core.append("The biggest decliners were "
+                    + _join([f"{r['name']} down {abs(r['chg21']):.1f}%" for r in downs]) + ".")
+    if not core:
         return ""
-    txt = "先來看今天的大趨勢，以下都是過去 21 個交易日的收盤價變化。" + "；".join(parts) + "。"
-    spoken_syms = {s for sec, syms in LEAD if sec in SPOKEN_SECS for s in syms}
-    etf_hi = [r["sym"] for r in res["rows"] if r["kind"] == "etf" and r["state"] == "high" and r["sym"] in spoken_syms]
-    etf_lo = [r["sym"] for r in res["rows"] if r["kind"] == "etf" and r["state"] == "low" and r["sym"] in spoken_syms]
-    if etf_lo:
-        txt += f"指數型基金中，{_join(etf_lo)} 今天收盤創下近 21 個交易日的新低。"
-    if etf_hi:
-        txt += f"{_join(etf_hi)} 今天收盤創下近 21 個交易日的新高。"
-    lo = [r["name"] for r in res["alerts"] if r["state"] == "low"]
-    hi = [r["name"] for r in res["alerts"] if r["state"] == "high"]
-    cut = False
-
-    def cap(xs):
-        nonlocal cut
-        if len(xs) > 5:
+    alerts = res.get("alerts") or []
+    lo = [a["name"] for a in alerts if a.get("state") == "low"]
+    hi = [a["name"] for a in alerts if a.get("state") == "high"]
+    segs, cut = [], False
+    for names, text in ((lo, "a 21-day low"), (hi, "a 21-day high")):
+        if not names:
+            continue
+        if len(names) > 5:
             cut = True
-            return _join(xs[:5]) + f" 等共 {len(xs)} 檔"
-        return _join(xs)
-    segs = []
-    if lo:
-        segs.append(f"{cap(lo)}的收盤價創下近 21 個交易日新低")
-    if hi:
-        segs.append(f"{cap(hi)}的收盤價創下近 21 個交易日新高")
+            txt = ", ".join(names[:5]) + f" and {len(names) - 5} others"
+        else:
+            txt = _join(names)
+        segs.append(f"{txt} closed at {text}")
+    tail: list[str] = []
     if segs:
-        txt += "觀察列表中，" + "；".join(segs) + "。" + ("完整名單見文字版。" if cut else "")
-    return txt + "以上由程式依收盤價計算，僅供參考。"
+        tail.append("; ".join(segs) + ".")
+        if cut:
+            tail.append("See the transcript for the full list.")
+    return " ".join([
+        "First, a quick look at the market backdrop. All figures are changes in the closing price over the past 21 trading days.",
+        *core, *tail,
+        "These figures are calculated by the program from closing prices and are for reference only.",
+    ])
 
 
 def render_md(res: dict) -> str:
-    out = ["## 價格動向（滾動 21 個交易日）", ""]
-    out.append(f"成功 {len(res['rows'])} 檔；失敗 {len(res['fail'])} 檔；資料來源：{res['sources'] or '無'}；資料日期：{res.get('asof') or '無'}")
+    out = ["## Price moves (rolling 21 trading days)", ""]
+    out.append(f"Succeeded: {len(res['rows'])}; failed: {len(res.get('fail') or [])}; "
+               f"sources: {res.get('sources') or 'none'}; data date: {res.get('asof') or 'none'}")
     if res.get("error"):
         out.append(f"⚠️ {res['error']}")
     if res.get("diag"):
-        out.append(f"診斷：{res['diag']}")
-    if res["fail"]:
-        out.append("失敗清單：" + "、".join(res["fail"]))
-    out += ["", "### 各分類指數型基金（ETF）近 21 個交易日", ""]
-    for r in sorted((x for x in res["rows"] if x["kind"] == "etf"), key=lambda x: x["sec"]):
-        tag = {"high": "　⬆ 今日收盤為 21 日高點", "low": "　⬇ 今日收盤為 21 日低點"}.get(r["state"], "")
-        out.append(f"- [{r['sec']}] {r['sym']}：{r['chg21']:+.1f}%{tag}")
-    out += ["", "### 觀察列表個股提醒（收盤為 21 日高點或低點）", ""]
-    if res["alerts"]:
-        for r in res["alerts"]:
-            out.append(f"- {r['sym']}（{r['name']}，{'大盤權重股' if r['kind'] == 'heavy' else '個股'}）：今日收盤為近 21 個交易日的{'最高' if r['state'] == 'high' else '最低'}收盤價")
+        out.append(f"Diagnosis: {res['diag']}")
+    if res.get("fail"):
+        out.append("Failed: " + ", ".join(res["fail"]))
+    out += ["", "### Exchange-traded funds (ETF), last 21 trading days", ""]
+    for r in sorted((x for x in res["rows"] if x["kind"] == "etf"), key=lambda x: (x["sec"], x["sym"])):
+        tag = {"high": " ⬆ closed at a 21-day high", "low": " ⬇ closed at a 21-day low"}.get(r["state"], "")
+        out.append(f"- [{r['sec']}] {r['sym']}: {r['chg21']:+.1f}%{tag}")
+    out += ["", "### Tracked companies at a 21-day high or low", ""]
+    alerts = res.get("alerts") or []
+    if alerts:
+        for r in alerts:
+            word = "highest" if r["state"] == "high" else "lowest"
+            out.append(f"- {r['sym']} ({r['name']}): closed at the {word} close in the last 21 trading days")
     else:
-        out.append("- 今天沒有個股觸發。")
-    out += ["", "_以上由程式依收盤價計算，不構成任何買賣建議。_"]
+        out.append("- No company triggered today.")
+    out += ["", "_Calculated by the program from closing prices; not investment advice._"]
     return "\n".join(out) + "\n"

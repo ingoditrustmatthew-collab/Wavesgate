@@ -28,17 +28,7 @@ try:
 except ValueError:
     pass
 
-# --- 2. 價格段句型
-rows = [{"sym": s, "chg21": -2.0, "kind": "etf", "state": "low" if s in ("SPY", "GLD") else "", "name": s, "sec": "x"}
-        for s in ["SPY", "QQQ", "SMH", "UFO", "CIBR", "IYZ", "XLU", "XLE", "GLD", "COPX"]]
-alerts = [{"sym": n, "name": n, "state": "low", "kind": "stock"} for n in ["Nvidia", "Sandisk", "AST SpaceMobile", "Exxon", "Chevron", "Zscaler", "Cameco", "Freeport"]]
-sp = PR.spoken({"rows": rows, "alerts": alerts, "stale": False})
-print(sp)
-assert sp.startswith("先來看今天的大趨勢")
-assert "等共 8 檔的收盤價創下近 21 個交易日新低。完整名單見文字版。" in sp
-assert "文字版 的" not in sp
-sp2 = PR.spoken({"rows": rows, "alerts": alerts[:2], "stale": False})
-assert "完整名單" not in sp2 and "Nvidia 與 Sandisk" in sp2.replace("、", " 與 ") or "Nvidia" in sp2
+# --- 2. 價格段句型：已搬到 tests/test_d4d.py
 
 # --- 3. 分類
 def cls(src, title, hint=None):

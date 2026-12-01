@@ -42,12 +42,7 @@ assert aud and aud["provider"] == "groq" and len(calls) == 4
 b, left = E._fix_english("格林ville 與 oil prices 上漲。")
 assert "格林維爾" in b and "油價" in b, b
 
-# 價格段落
-rows = [{"sym": s, "chg21": 1.0, "kind": "etf", "state": "high" if s == "XLU" else "", "name": s, "sec": "x"} for s in
-        ["SPY", "QQQ", "SMH", "UFO", "CIBR", "IYZ", "XLU", "XLE", "GLD", "COPX"]]
-sp = PR.spoken({"rows": rows, "alerts": [], "stale": False})
-print(sp)
-assert "SMH" in sp and "XLE" not in sp and "XLU" not in sp and "UFO" not in sp
+# (價格段落的斷言已搬到 tests/test_d4d.py)
 import types; sys.modules.setdefault("edge_tts", types.ModuleType("edge_tts")); import tts
 assert tts.estimate_seconds("測試" * 100) == int(200 * 0.223)
 print("ALL OK")

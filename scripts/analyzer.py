@@ -13,58 +13,15 @@ GitHub Secrets（有設才會啟用）：
 import logging, os, re, time
 import requests
 
+from prompts_en import (AUDIENCE_RULES as _AUDIENCE_RULES, RULES_COMMON as _RULES_COMMON,
+                        SYSTEM, SYSTEM_HOLIDAY, SYSTEM_REVIEW, SYSTEM_PREVIEW)
+
 __version__ = "1.7.0"
 
 log = logging.getLogger(__name__)
 
 LAST_MODEL: dict[str, str] = {}     # 提供商代號 → 最近一次成功使用的模型名（署名用）
 LAST_WINNER: dict[str, str] = {"provider": ""}   # _run_chain 最後由哪一家寫成
-
-_AUDIENCE_RULES = """語氣中立克制：用「可能」「值得留意」「市場關注」描述可能性，避免「將會」「必然」「勢必」「一定」，不做預判。
-金額一律以美元表示，不要換算其他貨幣；素材中標示「（非美元金額）」的地方不要引用金額，只說明事件本身。
-說明影響時，著重「這件事可能牽動哪些風險、指標或後續事件」；不談做空、槓桿、選擇權。
-不要在稿裡提到聽眾的身分或投資習慣，也不要給資產配置或持股建議（例如分散配置、保留現金、檢視持股、逢低、加碼）。
-全文用繁體中文；除了公司名、人名、million／billion／trillion 金額單位，以及 AI、Fed、CPI 這類通用縮寫，不要夾雜沒有翻譯的英文單字。"""
-
-_RULES_COMMON = """【最重要：只能依據素材】
-- 只能使用素材裡明確寫出的事實、數字、日期與因果。素材沒有說的，一律不要寫：
-  不要補充背景、原因、技術指標（例如均線、支撐壓力）、歷史比較、市場預測或你自己知道的資訊。
-- 數字與單位照素材抄寫，用阿拉伯數字。金額保留英文單位 million、billion、trillion，例如「8.97 billion 美元」「360 million 美元」，
-  絕對不要換算成萬、億、兆，也不要四捨五入或改單位；百分比可寫「3.5%」。
-- 公司名與人名一律保留英文原名，不要翻譯成中文（例如 Nvidia、Apple、Jensen Huang）。
-- 不要為了拉長篇幅而重複、灌水或加入空泛的評論。素材有多少就講多少，講完就結束，短一點沒有關係。
-- 沒有把握的內容就不要寫。
-【格式】全程繁體中文口語，不用 Markdown 符號，不用括號，不用數字編號列表；段落之間空一行。
-只寫節目主體：不要寫開場白、不要寫風險提醒、不要寫結尾祝福或署名（這些由系統另外加上）。
-絕對不給買賣建議。使用台灣慣用詞：聯準會、升息／降息、盈餘或獲利、營收、財報（公司名與人名除外，保留英文）。
-""" + _AUDIENCE_RULES
-
-SYSTEM = """你是一位專業的台灣財經播客主持人，聲音沉穩、邏輯清晰。
-請把提供的新聞素材整理成廣播播報稿的主體。
-結構：先用一小段概述今天素材中的主要脈絡，再依主題逐則說明（事實，然後素材中提到的影響或背景），
-用自然口語過渡，例如「首先來看」「接下來」「另一個值得關注的消息是」。
-""" + _RULES_COMMON
-
-SYSTEM_HOLIDAY = """你是一位專業的台灣財經播客主持人，聲音沉穩、邏輯清晰。
-今天美股休市，這是一集簡短的休市日簡報。請只挑素材中最重要的幾則（宏觀、政策、財報或產業消息），
-簡明說明各自的事實與素材提到的影響，並可以說明休市期間有哪些消息值得在下個交易日留意。
-開場已經說明今天休市，主體不用再重複。篇幅簡短即可。
-""" + _RULES_COMMON
-
-SYSTEM_REVIEW = """你是一位專業的台灣財經播客主持人，聲音沉穩、邏輯清晰。
-這是週六的「本週回顧」。素材是本週每天播報稿的全文。請整理成回顧的主體：
-先簡述本週整體脈絡，再歸納素材中出現過的幾條主線（例如科技財報、聯準會與利率、能源、產業趨勢），
-說明各主線週內的前後演變與關聯，有反轉或矛盾的消息要點出；
-最後列出「本週留下的未解問題」，只能是素材中已經出現、尚未有答案的事。
-用「週初」「週中」「週五」等時間順序串聯，只能引用素材裡出現過的內容與數字。
-""" + _RULES_COMMON
-
-SYSTEM_PREVIEW = """你是一位專業的台灣財經播客主持人，聲音沉穩、邏輯清晰。
-這是週日的「下週前瞻」。素材是本週播報稿摘要，以及最新的新聞與官方公告標題。請整理成前瞻的主體：
-先簡述本週留下的背景；再說「下週要留意的事件」：只列素材中明確提到的日程（財報、經濟數據、聯準會活動、政策期限等），
-說明它受關注的原因與目前的疑問。素材沒有寫明日期的事只能說「近期」或「後續」，不可自行推算日期。
-如果素材中能確認的日程很少，就如實說「目前公開消息中可確認的日程不多」，講完背景與觀察重點就結束，不要編造行程。
-""" + _RULES_COMMON
 
 MIN_SCRIPT_CHARS = 150          # 低於這個長度視為失敗（空回應或被截斷）
 SOFT_MIN_CHARS = int(os.environ.get("SOFT_MIN_CHARS", "") or 400)
@@ -89,7 +46,7 @@ def _items_block(items: list[dict], date: str, tail: str = "", per_source: int |
     groups: dict[str, list] = {}
     for it in items:
         groups.setdefault(it["source"], []).append(it)
-    lines = [f"以下是新聞素材（美東交易日 {date}）{tail}：\n"]
+    lines = [f"News items for {date}{tail}:\n"]
     for src, its in groups.items():
         lines.append(f"\n【{src}】")
         for it in its[: per_source or ITEMS_PER_SOURCE]:
@@ -102,10 +59,10 @@ def _items_block(items: list[dict], date: str, tail: str = "", per_source: int |
 
 def _build_prompt(items: list[dict], date: str, mode: str = "daily", digest: str = "") -> str:
     if mode == "review":
-        return SYSTEM_REVIEW + f"\n\n以下是本週每天的播報稿全文：\n\n{digest}"
+        return SYSTEM_REVIEW + f"\n\nFull text of this week's daily scripts:\n\n{digest}"
     if mode == "preview":
-        extra = _items_block(items, date) if items else "（週末沒有抓到新的新聞素材）"
-        return SYSTEM_PREVIEW + f"\n\n【本週播報稿摘要】\n{digest}\n\n【最新新聞與公告】\n{extra}"
+        extra = _items_block(items, date) if items else "(No new news items were collected over the weekend)"
+        return SYSTEM_PREVIEW + f"\n\n[Summary of this week's scripts]\n{digest}\n\n[Latest news and announcements]\n{extra}"
     if mode == "holiday":
         return SYSTEM_HOLIDAY + "\n\n" + _items_block(items, date, "", per_source=3)
     return SYSTEM + "\n\n" + _items_block(items, date)

@@ -1,7 +1,7 @@
 """
 數字處理（v1.7.0）：兩件事都由程式做，不交給 AI
-  1. normalize_amounts()  送進 AI 前，美元金額改成「115 billion 美元」（保留英文單位，不換算成萬／億，避免換算出錯）；
-                          非美元金額一律改成「（非美元金額）」，不讓 AI 看到也不用換算。
+  1. normalize_amounts()  送進 AI 前，美元金額改成「$6 billion」（保留英文單位，不換算成萬／億，避免換算出錯）；
+                          非美元金額一律改成「(non-USD amount)」，不讓 AI 看到也不用換算。
   2. check_sentences()    成稿後，逐句抓出金額、百分比與大數字，必須能在素材裡找到對應的值，找不到就標記。
 v1.5.1 試跑曾出現「$115 billion 念成一百十五億」「$984 million 念成九千八百萬」，這支就是為了擋這類錯誤。
 """
@@ -43,7 +43,7 @@ def normalize_amounts(text: str) -> str:
     if not text:
         return text
     for pat in _NON_USD:
-        text = pat.sub("（非美元金額）", text)
+        text = pat.sub("(non-USD amount)", text)
 
     def usd(m: re.Match) -> str:
         word = ""
@@ -51,7 +51,7 @@ def normalize_amounts(text: str) -> str:
             word = {"tn": "trillion", "bn": "billion", "mn": "million"}.get(m.group(2).lower(), m.group(2).lower())
         elif m.group(3):
             word = {"T": "trillion", "B": "billion", "M": "million", "K": "thousand"}[m.group(3).upper()]
-        return f"{m.group(1)} {word} 美元" if word else f"{m.group(1)} 美元"
+        return f"${m.group(1)} {word}" if word else f"${m.group(1)}"
 
     return _USD.sub(usd, text)
 
